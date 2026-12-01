@@ -473,6 +473,115 @@ describe("serialize", () => {
         `"{x:{y:{z:{ref1:#1,ref2:#0}}}}"`,
       );
     });
+
+    it("serializes Maps and Sets with circular objects independently of insertion order (#210)", () => {
+      const a: any = { id: "a" };
+      const b: any = { id: "b" };
+      a.self = a;
+      b.self = b;
+
+      const mapXY = new Map([
+        [a, 0],
+        [b, 0],
+      ]);
+      const mapYX = new Map([
+        [b, 0],
+        [a, 0],
+      ]);
+      expect(serialize(mapXY)).toBe(serialize(mapYX));
+      expect(serialize(mapXY)).toBe(
+        "Map{{id:'a',self:#1}:0,{id:'b',self:#2}:0}",
+      );
+
+      const setXY = new Set([a, b]);
+      const setYX = new Set([b, a]);
+      expect(serialize(setXY)).toBe(serialize(setYX));
+      expect(serialize(setXY)).toBe("Set[{id:'a',self:#1},{id:'b',self:#2}]");
+
+      const c1: any = {};
+      c1.self = c1;
+      const c2: any = {};
+      c2.self = c2;
+      const tied1 = new Map([
+        [c1, 1],
+        [c2, 2],
+      ]);
+      const tied2 = new Map([
+        [c2, 2],
+        [c1, 1],
+      ]);
+      expect(serialize(tied1)).toBe(serialize(tied2));
+      expect(serialize(tied1)).toBe("Map{{self:#1}:1,{self:#2}:2}");
+
+      let nested: any = 1;
+      for (let i = 0; i < 25; i++) {
+        nested = new Set([0, nested]);
+      }
+      expect(serialize(nested).startsWith("Set[0,Set[0,")).toBe(true);
+
+      const x = {};
+      const ya = { l: x, r: x };
+      const yb = { l: x, r: x };
+      const ka: any = { id: "a", pad: ya };
+      const kb: any = { id: "b", pad: yb };
+      ka.self = ka;
+      kb.self = kb;
+      expect(
+        serialize(
+          new Map([
+            [ka, 0],
+            [kb, 0],
+          ]),
+        ),
+      ).toBe(
+        serialize(
+          new Map([
+            [kb, 0],
+            [ka, 0],
+          ]),
+        ),
+      );
+
+      const n1: any = {};
+      const n2: any = {};
+      n1.next = n2;
+      n2.next = n1;
+      const anchor = { anchor: n1 };
+      expect(serialize(new Set([anchor, n1, n2]))).toBe(
+        serialize(new Set([anchor, n2, n1])),
+      );
+
+      const sparse: any[] = [];
+      sparse.length = 2;
+      expect(serialize(sparse)).toBe("[undefined,undefined]");
+
+      const ma: any = {};
+      ma.self = ma;
+      const mb: any = {};
+      mb.self = mb;
+      expect(
+        serialize(
+          new Map([
+            [ma, ma],
+            [mb, ma],
+          ]),
+        ),
+      ).toBe(
+        serialize(
+          new Map([
+            [mb, ma],
+            [ma, ma],
+          ]),
+        ),
+      );
+
+      expect(
+        serialize([
+          ...Array.from({ length: 1000 }, () => ({})),
+          new Set([{ id: 2 }, { id: 1 }]),
+        ]).endsWith("Set[{id:1},{id:2}]]"),
+      ).toBe(true);
+    });
   });
 
   describe("output", () => {
