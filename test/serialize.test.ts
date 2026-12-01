@@ -473,6 +473,31 @@ describe("serialize", () => {
         `"{x:{y:{z:{ref1:#1,ref2:#0}}}}"`,
       );
     });
+
+    it("serializes Maps and Sets with circular objects independently of insertion order (#210)", () => {
+      const a: any = { id: "a" };
+      const b: any = { id: "b" };
+      a.self = a;
+      b.self = b;
+
+      const mapXY = new Map([
+        [a, 0],
+        [b, 0],
+      ]);
+      const mapYX = new Map([
+        [b, 0],
+        [a, 0],
+      ]);
+      expect(serialize(mapXY)).toBe(serialize(mapYX));
+      expect(serialize(mapXY)).toBe(
+        "Map{{id:'a',self:#1}:0,{id:'b',self:#2}:0}",
+      );
+
+      const setXY = new Set([a, b]);
+      const setYX = new Set([b, a]);
+      expect(serialize(setXY)).toBe(serialize(setYX));
+      expect(serialize(setXY)).toBe("Set[{id:'a',self:#1},{id:'b',self:#2}]");
+    });
   });
 
   describe("output", () => {

@@ -89,9 +89,13 @@ function compareStrings(a: string, b: string): number {
 
 const Serializer = /*@__PURE__*/ (function () {
   class Serializer {
-    #context = new Map();
+    #context: Map<any, string>;
 
-    compare(a: any, b: any): number {
+    constructor(context?: Map<any, string>) {
+      this.#context = new Map(context);
+    }
+
+    #compare(a: any, b: any): number {
       const typeA = typeof a;
       const typeB = typeof b;
 
@@ -103,7 +107,12 @@ const Serializer = /*@__PURE__*/ (function () {
         return a - b;
       }
 
-      return compareStrings(this.serialize(a, true), this.serialize(b, true));
+      // Compare via isolated copies of `#context` so sorting Set/Map entries
+      // does not bake comparator visitation numbers into subsequent serialization.
+      return compareStrings(
+        new Serializer(this.#context).serialize(a, true),
+        new Serializer(this.#context).serialize(b, true),
+      );
     }
 
     serialize(value: any, noQuotes?: boolean): string {
@@ -119,21 +128,21 @@ const Serializer = /*@__PURE__*/ (function () {
           return `${value}n`;
         }
         case "object": {
-          return this.$object(value);
+          return this.#object(value);
         }
         case "function": {
-          return this.$function(value);
+          return this.#function(value);
         }
       }
 
       return String(value);
     }
 
-    serializeObject(object: any): string {
+    #serializeObject(object: any): string {
       const objString = Object.prototype.toString.call(object);
 
       if (objString !== "[object Object]") {
-        return this.serializeBuiltInType(
+        return this.#serializeBuiltInType(
           objString.length < 10 /* '[object a]'.length === 10, the minimum */
             ? `unknown:${objString}`
             : objString.slice(8, -1) /* '[object '.length === 8 */,
@@ -149,14 +158,14 @@ const Serializer = /*@__PURE__*/ (function () {
 
       // @ts-expect-error
       if (objName !== "" && globalThis[objName] === constructor) {
-        return this.serializeBuiltInType(objName, object);
+        return this.#serializeBuiltInType(objName, object);
       }
       if ("toJSON" in object && typeof object.toJSON === "function") {
         const json = object.toJSON();
         return (
           objName +
           (json !== null && typeof json === "object"
-            ? this.$object(json)
+            ? this.#object(json)
             : `(${this.serialize(json)})`)
         );
       }
@@ -173,21 +182,21 @@ const Serializer = /*@__PURE__*/ (function () {
       return content + "}";
     }
 
-    serializeBuiltInType(type: string, object: any) {
+    #serializeBuiltInType(type: string, object: any) {
       // @ts-expect-error
       const handler = this["$" + type];
       if (handler) {
         return handler.call(this, object);
       }
       if (typeof object.entries === "function") {
-        return this.serializeObjectEntries(type, object.entries());
+        return this.#serializeObjectEntries(type, object.entries());
       }
       throw new Error(`Cannot serialize ${type}`);
     }
 
-    serializeObjectEntries(type: string, entries: Iterable<[any, any]>) {
+    #serializeObjectEntries(type: string, entries: Iterable<[any, any]>) {
       const sortedEntries = Array.from(entries).sort((a, b) =>
-        this.compare(a[0], b[0]),
+        this.#compare(a[0], b[0]),
       );
       let content = `${type}{`;
       for (let i = 0; i < sortedEntries.length; i++) {
@@ -200,19 +209,19 @@ const Serializer = /*@__PURE__*/ (function () {
       return content + "}";
     }
 
-    $object(object: any) {
+    #object(object: any) {
       let content = this.#context.get(object);
 
       if (content === undefined) {
         this.#context.set(object, `#${this.#context.size}`);
-        content = this.serializeObject(object);
+        content = this.#serializeObject(object);
         this.#context.set(object, content);
       }
 
       return content;
     }
 
-    $function(fn: any) {
+    #function(fn: any) {
       const fnStr = Function.prototype.toString.call(fn);
       if (
         fnStr.slice(-15 /* "[native code] }".length */) === "[native code] }"
@@ -246,11 +255,11 @@ const Serializer = /*@__PURE__*/ (function () {
     }
 
     $Set(set: Set<any>) {
-      return `Set${this.$Array(Array.from(set).sort((a, b) => this.compare(a, b)))}`;
+      return `Set${this.$Array(Array.from(set).sort((a, b) => this.#compare(a, b)))}`;
     }
 
     $Map(map: Map<any, any>) {
-      return this.serializeObjectEntries("Map", map.entries());
+      return this.#serializeObjectEntries("Map", map.entries());
     }
   }
 
