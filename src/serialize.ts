@@ -69,10 +69,8 @@ function compareStrings(a: string, b: string): number {
       continue;
     }
     // Non-ASCII (and control characters) sort after ASCII, by code unit
-    const weightA =
-      codeA < 128 && asciiWeights[codeA] ? asciiWeights[codeA] : codeA + 128;
-    const weightB =
-      codeB < 128 && asciiWeights[codeB] ? asciiWeights[codeB] : codeB + 128;
+    const weightA = asciiWeights[codeA] || codeA + 128;
+    const weightB = asciiWeights[codeB] || codeB + 128;
     if (weightA !== weightB) {
       return weightA < weightB ? -1 : 1;
     }
@@ -89,16 +87,17 @@ function compareStrings(a: string, b: string): number {
 class Serializer {
   #context: Map<any, string>;
   #pure?: Map<any, string>;
-  #root = new Map<any, string>();
+  #cache: Map<any, string>;
   #hits = 0;
 
   constructor(context?: Map<any, string>, pure?: Map<any, string>) {
     this.#context = new Map(context);
     this.#pure = pure;
+    this.#cache = pure || new Map();
   }
 
   #cmp() {
-    return new Serializer(this.#context, this.#pure || this.#root);
+    return new Serializer(this.#context, this.#cache);
   }
 
   #compare(a: any, b: any): number {
@@ -154,7 +153,7 @@ class Serializer {
       content = this.#serializeObject(object);
       this.#context.set(object, content);
       if (this.#hits === hits) {
-        (this.#pure || this.#root).set(object, content);
+        this.#cache.set(object, content);
       }
     }
     return content;
@@ -197,14 +196,14 @@ class Serializer {
   }
 
   #array(arr: any[]): string {
-    return `[${arr.map((v) => this.serialize(v)).join(",")}]`;
+    return `[${Array.from(arr, (v) => this.serialize(v)).join(",")}]`;
   }
 
   #serializeObjectEntries(type: string, entries: Iterable<[any, any]>): string {
     const sortedEntries = Array.from(entries).sort(
       (a, b) =>
         this.#compare(a[0], b[0]) ||
-        (type === "Map" ? this.#compare(a[1], b[1]) : 0),
+        (type === "Map" ? this.#compare(a[1], b[1]) || this.#compare(a, b) : 0),
     );
     return `${type}{${sortedEntries.map(([k, v]) => `${this.serialize(k, true)}:${this.serialize(v)}`).join(",")}}`;
   }
@@ -218,7 +217,7 @@ class Serializer {
         const raw = Array.from(object).sort((a, b) => this.#compare(a, b));
         const items = [...raw].sort((a, b) => {
           const d = this.#compare(a, b);
-          if (d) return d;
+          if (d || (this.#cache.has(a) && this.#cache.has(b))) return d;
           const p = this.#cmp();
           for (const x of raw) {
             if (this.#compare(x, a)) p.serialize(x);

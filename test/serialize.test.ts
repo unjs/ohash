@@ -550,6 +550,30 @@ describe("serialize", () => {
       expect(serialize(new Set([anchor, n1, n2]))).toBe(
         serialize(new Set([anchor, n2, n1])),
       );
+
+      const sparse: any[] = [];
+      sparse.length = 2;
+      expect(serialize(sparse)).toBe("[undefined,undefined]");
+
+      const ma: any = {};
+      ma.self = ma;
+      const mb: any = {};
+      mb.self = mb;
+      expect(
+        serialize(
+          new Map([
+            [ma, ma],
+            [mb, ma],
+          ]),
+        ),
+      ).toBe(
+        serialize(
+          new Map([
+            [mb, ma],
+            [ma, ma],
+          ]),
+        ),
+      );
     });
   });
 
