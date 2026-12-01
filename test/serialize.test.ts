@@ -518,6 +518,38 @@ describe("serialize", () => {
         nested = new Set([0, nested]);
       }
       expect(serialize(nested).startsWith("Set[0,Set[0,")).toBe(true);
+
+      const x = {};
+      const ya = { l: x, r: x };
+      const yb = { l: x, r: x };
+      const ka: any = { id: "a", pad: ya };
+      const kb: any = { id: "b", pad: yb };
+      ka.self = ka;
+      kb.self = kb;
+      expect(
+        serialize(
+          new Map([
+            [ka, 0],
+            [kb, 0],
+          ]),
+        ),
+      ).toBe(
+        serialize(
+          new Map([
+            [kb, 0],
+            [ka, 0],
+          ]),
+        ),
+      );
+
+      const n1: any = {};
+      const n2: any = {};
+      n1.next = n2;
+      n2.next = n1;
+      const anchor = { anchor: n1 };
+      expect(serialize(new Set([anchor, n1, n2]))).toBe(
+        serialize(new Set([anchor, n2, n1])),
+      );
     });
   });
 

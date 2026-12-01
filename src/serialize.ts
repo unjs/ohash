@@ -24,10 +24,9 @@ type TypedArray =
  * @return {string} serialized string value
  */
 export function serialize(input: any): string {
-  if (typeof input === "string") {
-    return `'${input}'`;
-  }
-  return new Serializer().serialize(input);
+  return typeof input === "string"
+    ? `'${input}'`
+    : new Serializer().serialize(input);
 }
 
 // Sort weights of printable ASCII, matching the order previously produced by
@@ -89,29 +88,29 @@ function compareStrings(a: string, b: string): number {
 
 class Serializer {
   #context: Map<any, string>;
-  #pure: Map<any, string>;
+  #pure?: Map<any, string>;
+  #root = new Map<any, string>();
   #hits = 0;
 
-  constructor(context?: Map<any, string>, pure = new Map<any, string>()) {
+  constructor(context?: Map<any, string>, pure?: Map<any, string>) {
     this.#context = new Map(context);
     this.#pure = pure;
   }
 
-  #compare(a: any, b: any): number {
-    const typeA = typeof a;
-    const typeB = typeof b;
+  #cmp() {
+    return new Serializer(this.#context, this.#pure || this.#root);
+  }
 
-    if (typeA === "string" && typeB === "string") {
+  #compare(a: any, b: any): number {
+    if (typeof a === "string" && typeof b === "string") {
       return compareStrings(a, b);
     }
-
-    if (typeA === "number" && typeB === "number") {
+    if (typeof a === "number" && typeof b === "number") {
       return a - b;
     }
-
     return compareStrings(
-      new Serializer(this.#context, this.#pure).serialize(a, true),
-      new Serializer(this.#context, this.#pure).serialize(b, true),
+      this.#cmp().serialize(a, true),
+      this.#cmp().serialize(b, true),
     );
   }
 
@@ -148,14 +147,14 @@ class Serializer {
       this.#hits++;
       return content;
     }
-    content = this.#pure.get(object);
+    content = this.#pure?.get(object);
     if (content === undefined) {
       const hits = this.#hits;
       this.#context.set(object, `#${this.#context.size}`);
       content = this.#serializeObject(object);
       this.#context.set(object, content);
       if (this.#hits === hits) {
-        this.#pure.set(object, content);
+        (this.#pure || this.#root).set(object, content);
       }
     }
     return content;
@@ -194,26 +193,11 @@ class Serializer {
     }
 
     const keys = Object.keys(object).sort(compareStrings);
-    let content = `${objName}{`;
-    for (let i = 0; i < keys.length; i++) {
-      const key = keys[i];
-      content += `${key}:${this.serialize(object[key])}`;
-      if (i < keys.length - 1) {
-        content += ",";
-      }
-    }
-    return content + "}";
+    return `${objName}{${keys.map((k) => `${k}:${this.serialize(object[k])}`).join(",")}}`;
   }
 
   #array(arr: any[]): string {
-    let content = "[";
-    for (let i = 0; i < arr.length; i++) {
-      content += this.serialize(arr[i]);
-      if (i < arr.length - 1) {
-        content += ",";
-      }
-    }
-    return content + "]";
+    return `[${arr.map((v) => this.serialize(v)).join(",")}]`;
   }
 
   #serializeObjectEntries(type: string, entries: Iterable<[any, any]>): string {
@@ -222,15 +206,7 @@ class Serializer {
         this.#compare(a[0], b[0]) ||
         (type === "Map" ? this.#compare(a[1], b[1]) : 0),
     );
-    let content = `${type}{`;
-    for (let i = 0; i < sortedEntries.length; i++) {
-      const [key, value] = sortedEntries[i];
-      content += `${this.serialize(key, true)}:${this.serialize(value)}`;
-      if (i < sortedEntries.length - 1) {
-        content += ",";
-      }
-    }
-    return content + "}";
+    return `${type}{${sortedEntries.map(([k, v]) => `${this.serialize(k, true)}:${this.serialize(v)}`).join(",")}}`;
   }
 
   #serializeBuiltInType(type: string, object: any): string {
@@ -239,7 +215,17 @@ class Serializer {
         return this.#array(object);
       }
       case "Set": {
-        return `Set${this.#array(Array.from(object).sort((a, b) => this.#compare(a, b)))}`;
+        const raw = Array.from(object).sort((a, b) => this.#compare(a, b));
+        const items = [...raw].sort((a, b) => {
+          const d = this.#compare(a, b);
+          if (d) return d;
+          const p = this.#cmp();
+          for (const x of raw) {
+            if (this.#compare(x, a)) p.serialize(x);
+          }
+          return compareStrings(p.serialize(a, true), p.serialize(b, true));
+        });
+        return `Set${this.#array(items)}`;
       }
       case "Map": {
         return this.#serializeObjectEntries("Map", object.entries());
@@ -259,21 +245,10 @@ class Serializer {
       case "URL": {
         return `${type}(${object})`;
       }
-      case "Int8Array":
-      case "Uint8Array":
-      case "Uint8ClampedArray":
-      case "Int16Array":
-      case "Uint16Array":
-      case "Int32Array":
-      case "Uint32Array":
-      case "Float32Array":
-      case "Float64Array": {
-        return `${type}[${(object as TypedArray).join(",")}]`;
-      }
-      case "BigInt64Array":
-      case "BigUint64Array": {
-        return `${type}[${(object as TypedArray).join("n,")}${object.length > 0 ? "n" : ""}]`;
-      }
+    }
+    if (ArrayBuffer.isView(object) && !(object instanceof DataView)) {
+      const big = type.startsWith("Big");
+      return `${type}[${(object as TypedArray).join(big ? "n," : ",")}${big && (object as TypedArray).length > 0 ? "n" : ""}]`;
     }
     if (typeof object.entries === "function") {
       return this.#serializeObjectEntries(type, object.entries());
