@@ -497,6 +497,27 @@ describe("serialize", () => {
       const setYX = new Set([b, a]);
       expect(serialize(setXY)).toBe(serialize(setYX));
       expect(serialize(setXY)).toBe("Set[{id:'a',self:#1},{id:'b',self:#2}]");
+
+      const c1: any = {};
+      c1.self = c1;
+      const c2: any = {};
+      c2.self = c2;
+      const tied1 = new Map([
+        [c1, 1],
+        [c2, 2],
+      ]);
+      const tied2 = new Map([
+        [c2, 2],
+        [c1, 1],
+      ]);
+      expect(serialize(tied1)).toBe(serialize(tied2));
+      expect(serialize(tied1)).toBe("Map{{self:#1}:1,{self:#2}:2}");
+
+      let nested: any = 1;
+      for (let i = 0; i < 25; i++) {
+        nested = new Set([0, nested]);
+      }
+      expect(serialize(nested).startsWith("Set[0,Set[0,")).toBe(true);
     });
   });
 

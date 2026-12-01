@@ -87,211 +87,197 @@ function compareStrings(a: string, b: string): number {
   return tieBreaker;
 }
 
-const Serializer = /*@__PURE__*/ (function () {
-  class Serializer {
-    #context: Map<any, string>;
+class Serializer {
+  #context: Map<any, string>;
+  #pure: Map<any, string>;
+  #hits = 0;
 
-    constructor(context?: Map<any, string>) {
-      this.#context = new Map(context);
+  constructor(context?: Map<any, string>, pure = new Map<any, string>()) {
+    this.#context = new Map(context);
+    this.#pure = pure;
+  }
+
+  #compare(a: any, b: any): number {
+    const typeA = typeof a;
+    const typeB = typeof b;
+
+    if (typeA === "string" && typeB === "string") {
+      return compareStrings(a, b);
     }
 
-    #compare(a: any, b: any): number {
-      const typeA = typeof a;
-      const typeB = typeof b;
-
-      if (typeA === "string" && typeB === "string") {
-        return compareStrings(a, b);
-      }
-
-      if (typeA === "number" && typeB === "number") {
-        return a - b;
-      }
-
-      // Compare via isolated copies of `#context` so sorting Set/Map entries
-      // does not bake comparator visitation numbers into subsequent serialization.
-      return compareStrings(
-        new Serializer(this.#context).serialize(a, true),
-        new Serializer(this.#context).serialize(b, true),
-      );
+    if (typeA === "number" && typeB === "number") {
+      return a - b;
     }
 
-    serialize(value: any, noQuotes?: boolean): string {
-      if (value === null) {
-        return "null";
-      }
+    return compareStrings(
+      new Serializer(this.#context, this.#pure).serialize(a, true),
+      new Serializer(this.#context, this.#pure).serialize(b, true),
+    );
+  }
 
-      switch (typeof value) {
-        case "string": {
-          return noQuotes ? value : `'${value}'`;
-        }
-        case "bigint": {
-          return `${value}n`;
-        }
-        case "object": {
-          return this.#object(value);
-        }
-        case "function": {
-          return this.#function(value);
-        }
-      }
-
-      return String(value);
+  serialize(value: any, noQuotes?: boolean): string {
+    if (value === null) {
+      return "null";
     }
 
-    #serializeObject(object: any): string {
-      const objString = Object.prototype.toString.call(object);
-
-      if (objString !== "[object Object]") {
-        return this.#serializeBuiltInType(
-          objString.length < 10 /* '[object a]'.length === 10, the minimum */
-            ? `unknown:${objString}`
-            : objString.slice(8, -1) /* '[object '.length === 8 */,
-          object,
-        );
+    switch (typeof value) {
+      case "string": {
+        return noQuotes ? value : `'${value}'`;
       }
-
-      const constructor = object.constructor;
-      const objName =
-        constructor === Object || constructor === undefined
-          ? ""
-          : constructor.name;
-
-      // @ts-expect-error
-      if (objName !== "" && globalThis[objName] === constructor) {
-        return this.#serializeBuiltInType(objName, object);
+      case "bigint": {
+        return `${value}n`;
       }
-      if ("toJSON" in object && typeof object.toJSON === "function") {
-        const json = object.toJSON();
-        return (
-          objName +
-          (json !== null && typeof json === "object"
-            ? this.#object(json)
-            : `(${this.serialize(json)})`)
-        );
+      case "object": {
+        return this.#object(value);
       }
-
-      const keys = Object.keys(object).sort(compareStrings);
-      let content = `${objName}{`;
-      for (let i = 0; i < keys.length; i++) {
-        const key = keys[i];
-        content += `${key}:${this.serialize(object[key])}`;
-        if (i < keys.length - 1) {
-          content += ",";
-        }
+      case "function": {
+        const fnStr = Function.prototype.toString.call(value);
+        return fnStr.slice(-15 /* "[native code] }".length */) ===
+          "[native code] }"
+          ? `${value.name || ""}()[native]`
+          : `${value.name}(${value.length})${fnStr.replace(/\s*\n\s*/g, "")}`;
       }
-      return content + "}";
     }
 
-    #serializeBuiltInType(type: string, object: any) {
-      // @ts-expect-error
-      const handler = this["$" + type];
-      if (handler) {
-        return handler.call(this, object);
-      }
-      if (typeof object.entries === "function") {
-        return this.#serializeObjectEntries(type, object.entries());
-      }
-      throw new Error(`Cannot serialize ${type}`);
-    }
+    return String(value);
+  }
 
-    #serializeObjectEntries(type: string, entries: Iterable<[any, any]>) {
-      const sortedEntries = Array.from(entries).sort((a, b) =>
-        this.#compare(a[0], b[0]),
-      );
-      let content = `${type}{`;
-      for (let i = 0; i < sortedEntries.length; i++) {
-        const [key, value] = sortedEntries[i];
-        content += `${this.serialize(key, true)}:${this.serialize(value)}`;
-        if (i < sortedEntries.length - 1) {
-          content += ",";
-        }
-      }
-      return content + "}";
-    }
-
-    #object(object: any) {
-      let content = this.#context.get(object);
-
-      if (content === undefined) {
-        this.#context.set(object, `#${this.#context.size}`);
-        content = this.#serializeObject(object);
-        this.#context.set(object, content);
-      }
-
+  #object(object: any): string {
+    let content = this.#context.get(object);
+    if (content !== undefined) {
+      this.#hits++;
       return content;
     }
-
-    #function(fn: any) {
-      const fnStr = Function.prototype.toString.call(fn);
-      if (
-        fnStr.slice(-15 /* "[native code] }".length */) === "[native code] }"
-      ) {
-        return `${fn.name || ""}()[native]`;
+    content = this.#pure.get(object);
+    if (content === undefined) {
+      const hits = this.#hits;
+      this.#context.set(object, `#${this.#context.size}`);
+      content = this.#serializeObject(object);
+      this.#context.set(object, content);
+      if (this.#hits === hits) {
+        this.#pure.set(object, content);
       }
-      return `${fn.name}(${fn.length})${fnStr.replace(/\s*\n\s*/g, "")}`;
+    }
+    return content;
+  }
+
+  #serializeObject(object: any): string {
+    const objString = Object.prototype.toString.call(object);
+
+    if (objString !== "[object Object]") {
+      return this.#serializeBuiltInType(
+        objString.length < 10 /* '[object a]'.length === 10, the minimum */
+          ? `unknown:${objString}`
+          : objString.slice(8, -1) /* '[object '.length === 8 */,
+        object,
+      );
     }
 
-    $Array(arr: any[]) {
-      let content = "[";
-      for (let i = 0; i < arr.length; i++) {
-        content += this.serialize(arr[i]);
-        if (i < arr.length - 1) {
-          content += ",";
+    const constructor = object.constructor;
+    const objName =
+      constructor === Object || constructor === undefined
+        ? ""
+        : constructor.name;
+
+    // @ts-expect-error
+    if (objName !== "" && globalThis[objName] === constructor) {
+      return this.#serializeBuiltInType(objName, object);
+    }
+    if ("toJSON" in object && typeof object.toJSON === "function") {
+      const json = object.toJSON();
+      return (
+        objName +
+        (json !== null && typeof json === "object"
+          ? this.#object(json)
+          : `(${this.serialize(json)})`)
+      );
+    }
+
+    const keys = Object.keys(object).sort(compareStrings);
+    let content = `${objName}{`;
+    for (let i = 0; i < keys.length; i++) {
+      const key = keys[i];
+      content += `${key}:${this.serialize(object[key])}`;
+      if (i < keys.length - 1) {
+        content += ",";
+      }
+    }
+    return content + "}";
+  }
+
+  #array(arr: any[]): string {
+    let content = "[";
+    for (let i = 0; i < arr.length; i++) {
+      content += this.serialize(arr[i]);
+      if (i < arr.length - 1) {
+        content += ",";
+      }
+    }
+    return content + "]";
+  }
+
+  #serializeObjectEntries(type: string, entries: Iterable<[any, any]>): string {
+    const sortedEntries = Array.from(entries).sort(
+      (a, b) =>
+        this.#compare(a[0], b[0]) ||
+        (type === "Map" ? this.#compare(a[1], b[1]) : 0),
+    );
+    let content = `${type}{`;
+    for (let i = 0; i < sortedEntries.length; i++) {
+      const [key, value] = sortedEntries[i];
+      content += `${this.serialize(key, true)}:${this.serialize(value)}`;
+      if (i < sortedEntries.length - 1) {
+        content += ",";
+      }
+    }
+    return content + "}";
+  }
+
+  #serializeBuiltInType(type: string, object: any): string {
+    switch (type) {
+      case "Array": {
+        return this.#array(object);
+      }
+      case "Set": {
+        return `Set${this.#array(Array.from(object).sort((a, b) => this.#compare(a, b)))}`;
+      }
+      case "Map": {
+        return this.#serializeObjectEntries("Map", object.entries());
+      }
+      case "Date": {
+        try {
+          return `Date(${object.toISOString()})`;
+        } catch {
+          return "Date(null)";
         }
       }
-      return content + "]";
-    }
-
-    $Date(date: any) {
-      try {
-        return `Date(${date.toISOString()})`;
-      } catch {
-        return `Date(null)`;
+      case "ArrayBuffer": {
+        return `ArrayBuffer[${new Uint8Array(object).join(",")}]`;
+      }
+      case "Error":
+      case "RegExp":
+      case "URL": {
+        return `${type}(${object})`;
+      }
+      case "Int8Array":
+      case "Uint8Array":
+      case "Uint8ClampedArray":
+      case "Int16Array":
+      case "Uint16Array":
+      case "Int32Array":
+      case "Uint32Array":
+      case "Float32Array":
+      case "Float64Array": {
+        return `${type}[${(object as TypedArray).join(",")}]`;
+      }
+      case "BigInt64Array":
+      case "BigUint64Array": {
+        return `${type}[${(object as TypedArray).join("n,")}${object.length > 0 ? "n" : ""}]`;
       }
     }
-
-    $ArrayBuffer(arr: ArrayBuffer) {
-      return `ArrayBuffer[${new Uint8Array(arr).join(",")}]`;
+    if (typeof object.entries === "function") {
+      return this.#serializeObjectEntries(type, object.entries());
     }
-
-    $Set(set: Set<any>) {
-      return `Set${this.$Array(Array.from(set).sort((a, b) => this.#compare(a, b)))}`;
-    }
-
-    $Map(map: Map<any, any>) {
-      return this.#serializeObjectEntries("Map", map.entries());
-    }
+    throw new Error(`Cannot serialize ${type}`);
   }
-
-  for (const type of ["Error", "RegExp", "URL"] as const) {
-    // @ts-ignore
-    Serializer.prototype["$" + type] = function (val: any) {
-      return `${type}(${val})`;
-    };
-  }
-
-  for (const type of [
-    "Int8Array",
-    "Uint8Array",
-    "Uint8ClampedArray",
-    "Int16Array",
-    "Uint16Array",
-    "Int32Array",
-    "Uint32Array",
-    "Float32Array",
-    "Float64Array",
-  ] as const) {
-    // @ts-ignore
-    Serializer.prototype["$" + type] = function (arr: TypedArray) {
-      return `${type}[${arr.join(",")}]`;
-    };
-  }
-
-  for (const type of ["BigInt64Array", "BigUint64Array"] as const) {
-    // @ts-ignore
-    Serializer.prototype["$" + type] = function (arr: TypedArray) {
-      return `${type}[${arr.join("n,")}${arr.length > 0 ? "n" : ""}]`;
-    };
-  }
-  return Serializer;
-})();
+}
