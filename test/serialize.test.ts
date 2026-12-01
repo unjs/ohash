@@ -574,6 +574,13 @@ describe("serialize", () => {
           ]),
         ),
       );
+
+      expect(
+        serialize([
+          ...Array.from({ length: 1000 }, () => ({})),
+          new Set([{ id: 2 }, { id: 1 }]),
+        ]).endsWith("Set[{id:1},{id:2}]]"),
+      ).toBe(true);
     });
   });
 

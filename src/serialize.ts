@@ -72,32 +72,28 @@ function compareStrings(a: string, b: string): number {
     const weightA = asciiWeights[codeA] || codeA + 128;
     const weightB = asciiWeights[codeB] || codeB + 128;
     if (weightA !== weightB) {
-      return weightA < weightB ? -1 : 1;
+      return weightA - weightB;
     }
-    if (tieBreaker === 0) {
-      tieBreaker = codeA > codeB ? -1 : 1; // lowercase before uppercase
-    }
+    tieBreaker ||= codeB - codeA; // lowercase before uppercase
   }
-  if (a.length !== b.length) {
-    return a.length < b.length ? -1 : 1;
-  }
-  return tieBreaker;
+  return a.length - b.length || tieBreaker;
 }
 
 class Serializer {
-  #context: Map<any, string>;
-  #pure?: Map<any, string>;
-  #cache: Map<any, string>;
+  #context = new Map<any, string>();
+  #cache = new Map<any, string>();
+  #log?: any[];
   #hits = 0;
 
-  constructor(context?: Map<any, string>, pure?: Map<any, string>) {
-    this.#context = new Map(context);
-    this.#pure = pure;
-    this.#cache = pure || new Map();
-  }
-
-  #cmp() {
-    return new Serializer(this.#context, this.#cache);
+  #run<T>(fn: () => T): T {
+    const prev = this.#log;
+    const hits = this.#hits;
+    const log: any[] = (this.#log = []);
+    const res = fn();
+    for (const k of log) this.#context.delete(k);
+    this.#log = prev;
+    this.#hits = hits;
+    return res;
   }
 
   #compare(a: any, b: any): number {
@@ -108,8 +104,8 @@ class Serializer {
       return a - b;
     }
     return compareStrings(
-      this.#cmp().serialize(a, true),
-      this.#cmp().serialize(b, true),
+      this.#run(() => this.serialize(a, true)),
+      this.#run(() => this.serialize(b, true)),
     );
   }
 
@@ -146,9 +142,10 @@ class Serializer {
       this.#hits++;
       return content;
     }
-    content = this.#pure?.get(object);
+    content = this.#log && this.#cache.get(object);
     if (content === undefined) {
       const hits = this.#hits;
+      this.#log?.push(object);
       this.#context.set(object, `#${this.#context.size}`);
       content = this.#serializeObject(object);
       this.#context.set(object, content);
@@ -173,19 +170,17 @@ class Serializer {
 
     const constructor = object.constructor;
     const objName =
-      constructor === Object || constructor === undefined
-        ? ""
-        : constructor.name;
+      !constructor || constructor === Object ? "" : constructor.name;
 
     // @ts-expect-error
-    if (objName !== "" && globalThis[objName] === constructor) {
+    if (objName && globalThis[objName] === constructor) {
       return this.#serializeBuiltInType(objName, object);
     }
     if ("toJSON" in object && typeof object.toJSON === "function") {
       const json = object.toJSON();
       return (
         objName +
-        (json !== null && typeof json === "object"
+        (json && typeof json === "object"
           ? this.#object(json)
           : `(${this.serialize(json)})`)
       );
@@ -218,11 +213,15 @@ class Serializer {
         const items = [...raw].sort((a, b) => {
           const d = this.#compare(a, b);
           if (d || (this.#cache.has(a) && this.#cache.has(b))) return d;
-          const p = this.#cmp();
-          for (const x of raw) {
-            if (this.#compare(x, a)) p.serialize(x);
-          }
-          return compareStrings(p.serialize(a, true), p.serialize(b, true));
+          return this.#run(() => {
+            for (const x of raw) {
+              if (this.#compare(x, a)) this.serialize(x);
+            }
+            return compareStrings(
+              this.serialize(a, true),
+              this.serialize(b, true),
+            );
+          });
         });
         return `Set${this.#array(items)}`;
       }
