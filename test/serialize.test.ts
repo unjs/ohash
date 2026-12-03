@@ -437,6 +437,40 @@ describe("serialize", () => {
       expect(serialize(map)).toMatchInlineSnapshot(`"Map{#0:'value'}"`);
     });
 
+    // https://github.com/unjs/ohash/issues/210
+    it("serializes circular Map keys the same regardless of insertion order", () => {
+      const a: any = { id: "a" };
+      const b: any = { id: "b" };
+      a.self = a;
+      b.self = b;
+      const x = new Map([
+        [a, 0],
+        [b, 0],
+      ]);
+      const y = new Map([
+        [b, 0],
+        [a, 0],
+      ]);
+      expect(serialize(x)).toBe(serialize(y));
+      expect(serialize(x)).toMatchInlineSnapshot(
+        `"Map{{id:'a',self:#1}:0,{id:'b',self:#2}:0}"`,
+      );
+    });
+
+    // https://github.com/unjs/ohash/issues/210
+    it("serializes circular Set elements the same regardless of insertion order", () => {
+      const a: any = { id: "a" };
+      const b: any = { id: "b" };
+      a.self = a;
+      b.self = b;
+      const x = new Set([a, b]);
+      const y = new Set([b, a]);
+      expect(serialize(x)).toBe(serialize(y));
+      expect(serialize(x)).toMatchInlineSnapshot(
+        `"Set[{id:'a',self:#1},{id:'b',self:#2}]"`,
+      );
+    });
+
     it("handles circular references within Set objects", () => {
       const set = new Set();
       set.add(set);

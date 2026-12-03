@@ -17,6 +17,23 @@ describe("isEqual", () => {
       expect(isEqual(obj1, obj2)).toBe(equals);
     });
   }
+
+  // https://github.com/unjs/ohash/issues/210
+  it("treats Maps with the same circular keys in a different order as equal", () => {
+    const a: any = { id: "a" };
+    const b: any = { id: "b" };
+    a.self = a;
+    b.self = b;
+    const x = new Map([
+      [a, 0],
+      [b, 0],
+    ]);
+    const y = new Map([
+      [b, 0],
+      [a, 0],
+    ]);
+    expect(isEqual(x, y)).toBe(true);
+  });
 });
 
 describe("diff", () => {
