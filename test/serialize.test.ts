@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { serialize } from "../src";
+import { isEqual, serialize } from "../src";
 
 describe("serialize", () => {
   describe("primitive and builtins", () => {
@@ -495,6 +495,45 @@ describe("serialize", () => {
       expect(serialize(setX)).toMatchInlineSnapshot(
         `"Set[{self:#1,z:'a'},{self:#2,z:'b'}]"`,
       );
+    });
+
+    // Seeded sort keys used to collide when the outer array and the Map
+    // both held #ids, so the self-referencing key and the Map-referencing
+    // key got identical sort keys and kept insertion order.
+    it("serializes seeded circular Map keys the same regardless of insertion order", () => {
+      const a: any = {};
+      a.ref = a;
+      const x = new Map<any, any>();
+      const b1 = { ref: x };
+      x.set(a, 0);
+      x.set(b1, 0);
+      const y = new Map<any, any>();
+      const b2 = { ref: y };
+      y.set(b2, 0);
+      y.set(a, 0);
+      expect(serialize([a, x])).toBe(serialize([a, y]));
+      expect(serialize([a, x])).toMatchInlineSnapshot(
+        `"[{ref:#1},Map{{ref:#2}:0,{ref:#1}:0}]"`,
+      );
+      expect(isEqual([a, x], [a, y])).toBe(true);
+    });
+
+    it("serializes seeded circular Set elements the same regardless of insertion order", () => {
+      const a: any = {};
+      a.ref = a;
+      const x = new Set<any>();
+      const b1 = { ref: x };
+      x.add(a);
+      x.add(b1);
+      const y = new Set<any>();
+      const b2 = { ref: y };
+      y.add(b2);
+      y.add(a);
+      expect(serialize([a, x])).toBe(serialize([a, y]));
+      expect(serialize([a, x])).toMatchInlineSnapshot(
+        `"[{ref:#1},Set[{ref:#2},{ref:#1}]]"`,
+      );
+      expect(isEqual([a, x], [a, y])).toBe(true);
     });
 
     it("serializes a Set nested 25 levels deep", () => {

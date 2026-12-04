@@ -144,11 +144,18 @@ const Serializer = /*@__PURE__*/ (function () {
       }
       const serializer = new Serializer();
       serializer.#sortKeyCache = this.#sortKeyCache;
-      for (const [object, content] of this.#context) {
-        if (/^#\d+$/.test(content)) {
-          serializer.#context.set(object, content);
-          serializer.#seeded.add(object);
-        }
+      // Remap the seeded ids to a dense range, ordered by the original
+      // id (outer to inner), so objects allocated while computing the
+      // key start after every seeded id and can never collide with one.
+      // Without this, two candidates whose first new object lands on a
+      // seeded id get identical sort keys and keep insertion order.
+      const ancestors = [...this.#context].filter(([, content]) =>
+        /^#\d+$/.test(content),
+      );
+      ancestors.sort(([, a], [, b]) => Number(a.slice(1)) - Number(b.slice(1)));
+      for (const [index, [object]] of ancestors.entries()) {
+        serializer.#context.set(object, `#${index}`);
+        serializer.#seeded.add(object);
       }
       const key = serializer.serialize(value, true);
       if (serializer.#seedDependent) {

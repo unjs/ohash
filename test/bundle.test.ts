@@ -22,8 +22,8 @@ describe("bundle size", () => {
     `;
     const { bytes, gzipSize } = await getBundleSize(code);
     // console.log({ bytes, gzipSize });
-    expect(bytes).toBeLessThanOrEqual(3700); // <3.7kb
-    expect(gzipSize).toBeLessThanOrEqual(1650); // <1.65kb
+    expect(bytes).toBeLessThanOrEqual(3750); // <3.75kb
+    expect(gzipSize).toBeLessThanOrEqual(1700); // <1.7kb
   });
 
   it("hash", async () => {
@@ -33,8 +33,8 @@ describe("bundle size", () => {
     `;
     const { bytes, gzipSize } = await getBundleSize(code);
     // console.log({ bytes, gzipSize });
-    expect(bytes).toBeLessThanOrEqual(4000); // <4kb
-    expect(gzipSize).toBeLessThanOrEqual(1800); // <1.8kb
+    expect(bytes).toBeLessThanOrEqual(4050); // <4.05kb
+    expect(gzipSize).toBeLessThanOrEqual(1850); // <1.85kb
   });
 
   it("diff", async () => {
@@ -44,8 +44,8 @@ describe("bundle size", () => {
     `;
     const { bytes, gzipSize } = await getBundleSize(code);
     // console.log({ bytes, gzipSize });
-    expect(bytes).toBeLessThanOrEqual(5500); // <5.5kb
-    expect(gzipSize).toBeLessThanOrEqual(2250); // <2.25kb
+    expect(bytes).toBeLessThanOrEqual(5550); // <5.55kb
+    expect(gzipSize).toBeLessThanOrEqual(2350); // <2.35kb
   });
 });
 
