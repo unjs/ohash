@@ -91,7 +91,23 @@ const Serializer = /*@__PURE__*/ (function () {
   class Serializer {
     #context = new Map();
 
-    compare(a: any, b: any): number {
+    // Seed-independent sort keys, shared by every serializer taking part
+    // in one top-level run, so a subtree that is sorted more than once
+    // (in a key pass and again in the output pass, or at several levels)
+    // is only serialized once.
+    #sortKeyCache = new Map<any, string>();
+
+    // Objects seeded into this instance by `sortKey`: the in-progress
+    // ancestors of the value being sorted.
+    #seeded = new Set<any>();
+
+    // Set when a serialization on this instance resolves a reference id
+    // (a seeded ancestor, or an in-progress object whose id shifts with
+    // the seed size) or sorts with a key that did. The result then
+    // depends on the seed and must never be reused from the cache.
+    #seedDependent = false;
+
+    compare(a: any, b: any, keyA?: string, keyB?: string): number {
       const typeA = typeof a;
       const typeB = typeof b;
 
@@ -103,7 +119,70 @@ const Serializer = /*@__PURE__*/ (function () {
         return a - b;
       }
 
-      return compareStrings(this.serialize(a, true), this.serialize(b, true));
+      return compareStrings(
+        keyA ?? this.serialize(a, true),
+        keyB ?? this.serialize(b, true),
+      );
+    }
+
+    // Serializes a value on a fresh instance seeded with only the
+    // in-progress ancestors of this context (the entries still holding
+    // a `#id` placeholder). Used for sort keys: a candidate's own first
+    // new object gets the same id in every key, so comparisons are
+    // decided by structure, never by visitation order.
+    // A key that never resolved a seeded ancestor is independent of the
+    // seed, so it is cached and shared with the fresh instances below:
+    // without that, an acyclic subtree is reserialized at every level
+    // and in both passes, which doubles the work per level.
+    sortKey(value: any): string {
+      const isObject = value !== null && typeof value === "object";
+      if (isObject) {
+        const cached = this.#sortKeyCache.get(value);
+        if (cached !== undefined) {
+          return cached;
+        }
+      }
+      const serializer = new Serializer();
+      serializer.#sortKeyCache = this.#sortKeyCache;
+      // Remap the seeded ids to a dense range, ordered by the original
+      // id (outer to inner), so objects allocated while computing the
+      // key start after every seeded id and can never collide with one.
+      // Without this, two candidates whose first new object lands on a
+      // seeded id get identical sort keys and keep insertion order.
+      const ancestors = [...this.#context].filter(([, content]) =>
+        /^#\d+$/.test(content),
+      );
+      ancestors.sort(([, a], [, b]) => Number(a.slice(1)) - Number(b.slice(1)));
+      for (const [index, [object]] of ancestors.entries()) {
+        serializer.#context.set(object, `#${index}`);
+        serializer.#seeded.add(object);
+      }
+      const key = serializer.serialize(value, true);
+      if (serializer.#seedDependent) {
+        // A sort inside this key was decided by a seed-dependent key,
+        // so this key depends on the seed too.
+        this.#seedDependent = true;
+      } else if (isObject) {
+        this.#sortKeyCache.set(value, key);
+      }
+      return key;
+    }
+
+    // Sorts by precomputed sort keys, one per element, so sorting never
+    // serializes inside the comparator and never touches this context.
+    // The entries are then written out in sorted order and the final
+    // serialization assigns ids in that order.
+    sortBy(list: any[], getValue: (item: any) => any = (item) => item) {
+      if (list.length < 2) {
+        return list;
+      }
+      const keys = new Map<any, string>();
+      for (const item of list) {
+        keys.set(item, this.sortKey(getValue(item)));
+      }
+      return list.sort((a, b) =>
+        this.compare(getValue(a), getValue(b), keys.get(a), keys.get(b)),
+      );
     }
 
     serialize(value: any, noQuotes?: boolean): string {
@@ -186,9 +265,8 @@ const Serializer = /*@__PURE__*/ (function () {
     }
 
     serializeObjectEntries(type: string, entries: Iterable<[any, any]>) {
-      const sortedEntries = Array.from(entries).sort((a, b) =>
-        this.compare(a[0], b[0]),
-      );
+      const list = Array.from(entries);
+      const sortedEntries = this.sortBy(list, (entry) => entry[0]);
       let content = `${type}{`;
       for (let i = 0; i < sortedEntries.length; i++) {
         const [key, value] = sortedEntries[i];
@@ -207,6 +285,11 @@ const Serializer = /*@__PURE__*/ (function () {
         this.#context.set(object, `#${this.#context.size}`);
         content = this.serializeObject(object);
         this.#context.set(object, content);
+      } else if (this.#seeded.has(object) || /^#\d+$/.test(content)) {
+        // The result embeds a reference id: a seeded ancestor stays a
+        // placeholder for the whole pass, and an in-progress object
+        // gets an id that shifts with the seed size.
+        this.#seedDependent = true;
       }
 
       return content;
@@ -246,7 +329,9 @@ const Serializer = /*@__PURE__*/ (function () {
     }
 
     $Set(set: Set<any>) {
-      return `Set${this.$Array(Array.from(set).sort((a, b) => this.compare(a, b)))}`;
+      const list = Array.from(set);
+      const sorted = this.sortBy(list);
+      return `Set${this.$Array(sorted)}`;
     }
 
     $Map(map: Map<any, any>) {

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { serialize } from "../src";
+import { isEqual, serialize } from "../src";
 
 describe("serialize", () => {
   describe("primitive and builtins", () => {
@@ -435,6 +435,136 @@ describe("serialize", () => {
       const map = new Map();
       map.set(map, "value");
       expect(serialize(map)).toMatchInlineSnapshot(`"Map{#0:'value'}"`);
+    });
+
+    // https://github.com/unjs/ohash/issues/210
+    it("serializes circular Map keys the same regardless of insertion order", () => {
+      const a: any = { id: "a" };
+      const b: any = { id: "b" };
+      a.self = a;
+      b.self = b;
+      const x = new Map([
+        [a, 0],
+        [b, 0],
+      ]);
+      const y = new Map([
+        [b, 0],
+        [a, 0],
+      ]);
+      expect(serialize(x)).toBe(serialize(y));
+      expect(serialize(x)).toMatchInlineSnapshot(
+        `"Map{{id:'a',self:#1}:0,{id:'b',self:#2}:0}"`,
+      );
+    });
+
+    // https://github.com/unjs/ohash/issues/210
+    it("serializes circular Set elements the same regardless of insertion order", () => {
+      const a: any = { id: "a" };
+      const b: any = { id: "b" };
+      a.self = a;
+      b.self = b;
+      const x = new Set([a, b]);
+      const y = new Set([b, a]);
+      expect(serialize(x)).toBe(serialize(y));
+      expect(serialize(x)).toMatchInlineSnapshot(
+        `"Set[{id:'a',self:#1},{id:'b',self:#2}]"`,
+      );
+    });
+
+    // https://github.com/unjs/ohash/issues/210
+    it("serializes circular keys decided after the self reference the same regardless of insertion order", () => {
+      const a: any = { z: "a" };
+      const b: any = { z: "b" };
+      a.self = a;
+      b.self = b;
+      const x = new Map([
+        [a, 1],
+        [b, 2],
+      ]);
+      const y = new Map([
+        [b, 2],
+        [a, 1],
+      ]);
+      expect(serialize(x)).toBe(serialize(y));
+      expect(serialize(x)).toMatchInlineSnapshot(
+        `"Map{{self:#1,z:'a'}:1,{self:#2,z:'b'}:2}"`,
+      );
+      const setX = new Set([a, b]);
+      const setY = new Set([b, a]);
+      expect(serialize(setX)).toBe(serialize(setY));
+      expect(serialize(setX)).toMatchInlineSnapshot(
+        `"Set[{self:#1,z:'a'},{self:#2,z:'b'}]"`,
+      );
+    });
+
+    // Seeded sort keys used to collide when the outer array and the Map
+    // both held #ids, so the self-referencing key and the Map-referencing
+    // key got identical sort keys and kept insertion order.
+    it("serializes seeded circular Map keys the same regardless of insertion order", () => {
+      const a: any = {};
+      a.ref = a;
+      const x = new Map<any, any>();
+      const b1 = { ref: x };
+      x.set(a, 0);
+      x.set(b1, 0);
+      const y = new Map<any, any>();
+      const b2 = { ref: y };
+      y.set(b2, 0);
+      y.set(a, 0);
+      expect(serialize([a, x])).toBe(serialize([a, y]));
+      expect(serialize([a, x])).toMatchInlineSnapshot(
+        `"[{ref:#1},Map{{ref:#2}:0,{ref:#1}:0}]"`,
+      );
+      expect(isEqual([a, x], [a, y])).toBe(true);
+    });
+
+    it("serializes seeded circular Set elements the same regardless of insertion order", () => {
+      const a: any = {};
+      a.ref = a;
+      const x = new Set<any>();
+      const b1 = { ref: x };
+      x.add(a);
+      x.add(b1);
+      const y = new Set<any>();
+      const b2 = { ref: y };
+      y.add(b2);
+      y.add(a);
+      expect(serialize([a, x])).toBe(serialize([a, y]));
+      expect(serialize([a, x])).toMatchInlineSnapshot(
+        `"[{ref:#1},Set[{ref:#2},{ref:#1}]]"`,
+      );
+      expect(isEqual([a, x], [a, y])).toBe(true);
+    });
+
+    it("serializes a Set nested 25 levels deep", () => {
+      const build = (depth: number): Set<any> => {
+        let set = new Set<any>([0]);
+        for (let i = 0; i < depth; i++) {
+          set = new Set<any>([set]);
+        }
+        return set;
+      };
+      expect(serialize(build(25))).toBe(serialize(build(25)));
+    });
+
+    it("serializes a Set with two elements per level nested 25 levels deep", () => {
+      // Each level holds the child Set plus a number, so sorting has to
+      // key the child at every level. Without shared sort keys this
+      // reserializes the subtree per level and takes minutes; finishing
+      // at all is the assertion.
+      const build = (depth: number): Set<any> => {
+        let set = new Set<any>([depth]);
+        for (let i = depth - 1; i > 0; i--) {
+          set = new Set<any>([set, i]);
+        }
+        return set;
+      };
+      expect(serialize(build(25))).toBe(serialize(build(25)));
+    });
+
+    it("serializes many empty Sets without copying the context for each one", () => {
+      const arr = Array.from({ length: 20_000 }, () => new Set());
+      expect(serialize(arr)).toBe(`[${"Set[],".repeat(19_999)}Set[]]`);
     });
 
     it("handles circular references within Set objects", () => {
