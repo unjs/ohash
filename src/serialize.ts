@@ -91,7 +91,7 @@ const Serializer = /*@__PURE__*/ (function () {
   class Serializer {
     #context = new Map();
 
-    compare(a: any, b: any): number {
+    compare(a: any, b: any, keyA?: string, keyB?: string): number {
       const typeA = typeof a;
       const typeB = typeof b;
 
@@ -103,7 +103,42 @@ const Serializer = /*@__PURE__*/ (function () {
         return a - b;
       }
 
-      return compareStrings(this.serialize(a, true), this.serialize(b, true));
+      return compareStrings(
+        keyA ?? this.serialize(a, true),
+        keyB ?? this.serialize(b, true),
+      );
+    }
+
+    // Serializes a value on a fresh instance seeded with only the
+    // in-progress ancestors of this context (the entries still holding
+    // a `#id` placeholder). Used for sort keys: a candidate's own first
+    // new object gets the same id in every key, so comparisons are
+    // decided by structure, never by visitation order.
+    sortKey(value: any): string {
+      const serializer = new Serializer();
+      for (const [object, content] of this.#context) {
+        if (/^#\d+$/.test(content)) {
+          serializer.#context.set(object, content);
+        }
+      }
+      return serializer.serialize(value, true);
+    }
+
+    // Sorts by precomputed sort keys, one per element, so sorting never
+    // serializes inside the comparator and never touches this context.
+    // The entries are then written out in sorted order and the final
+    // serialization assigns ids in that order.
+    sortBy(list: any[], getValue: (item: any) => any = (item) => item) {
+      if (list.length < 2) {
+        return list;
+      }
+      const keys = new Map<any, string>();
+      for (const item of list) {
+        keys.set(item, this.sortKey(getValue(item)));
+      }
+      return list.sort((a, b) =>
+        this.compare(getValue(a), getValue(b), keys.get(a), keys.get(b)),
+      );
     }
 
     serialize(value: any, noQuotes?: boolean): string {
@@ -187,14 +222,7 @@ const Serializer = /*@__PURE__*/ (function () {
 
     serializeObjectEntries(type: string, entries: Iterable<[any, any]>) {
       const list = Array.from(entries);
-      // Comparing object keys serializes them, which assigns circular
-      // reference ids in visitation order. Sort against a copy of the
-      // context, then restore it and serialize the entries in sorted
-      // order, so the result never depends on insertion order.
-      const context = this.#context;
-      this.#context = new Map(context);
-      const sortedEntries = list.sort((a, b) => this.compare(a[0], b[0]));
-      this.#context = context;
+      const sortedEntries = this.sortBy(list, (entry) => entry[0]);
       let content = `${type}{`;
       for (let i = 0; i < sortedEntries.length; i++) {
         const [key, value] = sortedEntries[i];
@@ -253,12 +281,7 @@ const Serializer = /*@__PURE__*/ (function () {
 
     $Set(set: Set<any>) {
       const list = Array.from(set);
-      // Same as serializeObjectEntries: comparing elements can assign
-      // circular reference ids, so sort against a copy and restore it.
-      const context = this.#context;
-      this.#context = new Map(context);
-      const sorted = list.sort((a, b) => this.compare(a, b));
-      this.#context = context;
+      const sorted = this.sortBy(list);
       return `Set${this.$Array(sorted)}`;
     }
 

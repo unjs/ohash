@@ -471,6 +471,48 @@ describe("serialize", () => {
       );
     });
 
+    // https://github.com/unjs/ohash/issues/210
+    it("serializes circular keys decided after the self reference the same regardless of insertion order", () => {
+      const a: any = { z: "a" };
+      const b: any = { z: "b" };
+      a.self = a;
+      b.self = b;
+      const x = new Map([
+        [a, 1],
+        [b, 2],
+      ]);
+      const y = new Map([
+        [b, 2],
+        [a, 1],
+      ]);
+      expect(serialize(x)).toBe(serialize(y));
+      expect(serialize(x)).toMatchInlineSnapshot(
+        `"Map{{self:#1,z:'a'}:1,{self:#2,z:'b'}:2}"`,
+      );
+      const setX = new Set([a, b]);
+      const setY = new Set([b, a]);
+      expect(serialize(setX)).toBe(serialize(setY));
+      expect(serialize(setX)).toMatchInlineSnapshot(
+        `"Set[{self:#1,z:'a'},{self:#2,z:'b'}]"`,
+      );
+    });
+
+    it("serializes a Set nested 25 levels deep", () => {
+      const build = (depth: number): Set<any> => {
+        let set = new Set<any>([0]);
+        for (let i = 0; i < depth; i++) {
+          set = new Set<any>([set]);
+        }
+        return set;
+      };
+      expect(serialize(build(25))).toBe(serialize(build(25)));
+    });
+
+    it("serializes many empty Sets without copying the context for each one", () => {
+      const arr = Array.from({ length: 20_000 }, () => new Set());
+      expect(serialize(arr)).toBe(`[${"Set[],".repeat(19_999)}Set[]]`);
+    });
+
     it("handles circular references within Set objects", () => {
       const set = new Set();
       set.add(set);

@@ -34,6 +34,24 @@ describe("isEqual", () => {
     ]);
     expect(isEqual(x, y)).toBe(true);
   });
+
+  // https://github.com/unjs/ohash/issues/210
+  it("treats circular keys decided after the self reference as equal in any order", () => {
+    const a: any = { z: "a" };
+    const b: any = { z: "b" };
+    a.self = a;
+    b.self = b;
+    const x = new Map([
+      [a, 1],
+      [b, 2],
+    ]);
+    const y = new Map([
+      [b, 2],
+      [a, 1],
+    ]);
+    expect(isEqual(x, y)).toBe(true);
+    expect(isEqual(new Set([a, b]), new Set([b, a]))).toBe(true);
+  });
 });
 
 describe("diff", () => {
