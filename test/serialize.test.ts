@@ -508,6 +508,21 @@ describe("serialize", () => {
       expect(serialize(build(25))).toBe(serialize(build(25)));
     });
 
+    it("serializes a Set with two elements per level nested 25 levels deep", () => {
+      // Each level holds the child Set plus a number, so sorting has to
+      // key the child at every level. Without shared sort keys this
+      // reserializes the subtree per level and takes minutes; finishing
+      // at all is the assertion.
+      const build = (depth: number): Set<any> => {
+        let set = new Set<any>([depth]);
+        for (let i = depth - 1; i > 0; i--) {
+          set = new Set<any>([set, i]);
+        }
+        return set;
+      };
+      expect(serialize(build(25))).toBe(serialize(build(25)));
+    });
+
     it("serializes many empty Sets without copying the context for each one", () => {
       const arr = Array.from({ length: 20_000 }, () => new Set());
       expect(serialize(arr)).toBe(`[${"Set[],".repeat(19_999)}Set[]]`);
