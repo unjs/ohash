@@ -104,7 +104,7 @@ console.log(isEqual({ a: 1, b: 2 }, { b: 2, a: 1 }));
 
 Compare two objects and return an array of `DiffEntry` objects. Each entry has a `key` and a `type` (`added`, `removed`, or `changed`), plus `oldValue` and `newValue` where applicable. Those value objects expose `key`, `value`, and optional `hash` and `props` fields.
 
-Join the entries with `"\n"` to display a readable changelog.
+Join the entries with `"\n"` to display a readable changelog. Stringifying a changed entry whose old or new value is a `BigInt` throws; read the values from `oldValue.value` and `newValue.value` instead.
 
 ```js
 import { diff } from "ohash/utils";
