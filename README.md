@@ -102,9 +102,9 @@ console.log(isEqual({ a: 1, b: 2 }, { b: 2, a: 1 }));
 
 ## `diff(obj1, obj2)`
 
-Compare two objects with nested [serialization](#serializeinput-options). Returns an array of changes.
+Compare two objects and return an array of `DiffEntry` objects. Each entry has a `key` and a `type` (`added`, `removed`, or `changed`), plus `oldValue` and `newValue` where applicable. Those value objects expose `key`, `value`, and optional `hash` and `props` fields.
 
-The returned value is an array of diff entries with `$key`, `$hash`, `$value`, and `$props`. When logging, a string version of the changelog is displayed.
+Join the entries with `"\n"` to display a readable changelog.
 
 ```js
 import { diff } from "ohash/utils";
