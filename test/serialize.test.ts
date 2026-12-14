@@ -187,6 +187,12 @@ describe("serialize", () => {
       );
     });
 
+    it("DataView", () => {
+      const buffer = new Uint8Array([1, 2, 3, 4]).buffer;
+      expect(serialize(new DataView(buffer, 1, 2))).toBe("DataView[2,3]");
+      expect(serialize(new DataView(buffer))).toBe("DataView[1,2,3,4]");
+    });
+
     it("ArrayBufferLike", () => {
       expect(serialize(new Uint8Array([1, 2, 3]).buffer)).toMatchInlineSnapshot(
         `"ArrayBuffer[1,2,3]"`,

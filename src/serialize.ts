@@ -245,6 +245,10 @@ const Serializer = /*@__PURE__*/ (function () {
       return `ArrayBuffer[${new Uint8Array(arr).join(",")}]`;
     }
 
+    $DataView(view: DataView) {
+      return `DataView[${new Uint8Array(view.buffer, view.byteOffset, view.byteLength).join(",")}]`;
+    }
+
     $Set(set: Set<any>) {
       return `Set${this.$Array(Array.from(set).sort((a, b) => this.compare(a, b)))}`;
     }
