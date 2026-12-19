@@ -74,8 +74,22 @@ function _diff(v1: any, v2: any, key: string, out: DiffEntry[]): void {
         new DiffEntry(childKey, "added", _toHashedObject(child2, childKey)),
       );
     }
-    // Two containers with no enumerable keys both hash to `{}`, so nothing is
-    // emitted for them here.
+    // Two plain containers with no enumerable keys both hash to `{}`, so
+    // nothing is emitted for them here. Built-in containers such as Date,
+    // Map, Set and RegExp also expose no enumerable keys, but their value
+    // lives outside those keys, so compare them by serialization instead of
+    // reporting every pair as unchanged.
+    if (
+      entries1.size === 0 &&
+      entries2.size === 0 &&
+      (!_isPlainContainer(v1) || !_isPlainContainer(v2))
+    ) {
+      const node1 = new DiffHashedObject(key, v1, _containerHash(v1));
+      const node2 = new DiffHashedObject(key, v2, _containerHash(v2));
+      if (node1.hash !== node2.hash) {
+        out.push(new DiffEntry(key, "changed", node2, node1));
+      }
+    }
     return;
   }
 
@@ -132,9 +146,32 @@ function _emptyOrLeafNode(
   key: string,
   isLeaf: boolean,
 ): DiffHashedObject {
-  return isLeaf
-    ? new DiffHashedObject(key, value, _leafHash(value))
-    : new DiffHashedObject(key, value, "{}", Object.create(null));
+  if (isLeaf) {
+    return new DiffHashedObject(key, value, _leafHash(value));
+  }
+  return _isPlainContainer(value)
+    ? new DiffHashedObject(key, value, "{}", Object.create(null))
+    : new DiffHashedObject(key, value, _containerHash(value));
+}
+
+// Plain objects and arrays expose their value through enumerable keys;
+// built-in containers such as Date, Map, Set and RegExp do not.
+function _isPlainContainer(value: any): boolean {
+  if (Array.isArray(value)) {
+    return true;
+  }
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+// serialize() covers the built-in containers; values it rejects (WeakMap,
+// Promise) fall back to their type tag so diff() still does not throw.
+function _containerHash(value: any): string {
+  try {
+    return serialize(value);
+  } catch {
+    return Object.prototype.toString.call(value);
+  }
 }
 
 function _toHashedObject(obj: any, key = ""): DiffHashedObject {
@@ -152,6 +189,9 @@ function _toHashedObject(obj: any, key = ""): DiffHashedObject {
     const child = _toHashedObject(obj[_key], key ? `${key}.${_key}` : _key);
     props[_key] = child;
     hashes.push(child.hash);
+  }
+  if (hashes.length === 0 && !_isPlainContainer(obj)) {
+    return new DiffHashedObject(key, obj, _containerHash(obj));
   }
   return new DiffHashedObject(key, obj, `{${hashes.join(":")}}`, props);
 }
@@ -223,6 +263,13 @@ export class DiffHashedObject {
   toString() {
     if (this.props) {
       return `{${Object.keys(this.props).join(",")}}`;
+    } else if (
+      this.value !== null &&
+      typeof this.value === "object" &&
+      this.hash &&
+      this.hash !== "{}"
+    ) {
+      return this.hash;
     } else {
       return JSON.stringify(this.value);
     }
