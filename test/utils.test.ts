@@ -140,6 +140,22 @@ describe("diff", () => {
     // A leaf against a NON-empty container yields nothing.
     expect(diff({ a: 1 }, { a: { b: 2 } })).toEqual([]);
   });
+  it("diffs built-in containers with no enumerable keys by value", () => {
+    expect(diff(new Date(0), new Date(1000)).map(String)).toEqual([
+      "Changed `` from `Date(1970-01-01T00:00:00.000Z)` to `Date(1970-01-01T00:00:01.000Z)`",
+    ]);
+    expect(diff({ d: new Date(0) }, { d: new Date(0) })).toEqual([]);
+    expect(
+      diff(new Map([["a", 1]]), new Map([["a", 2]])).map((e) => e.type),
+    ).toEqual(["changed"]);
+    expect(diff(new Set([1]), new Set([1]))).toEqual([]);
+    expect(diff(new Set([1]), new Set([2])).map((e) => e.type)).toEqual([
+      "changed",
+    ]);
+    expect(diff(/a/, /b/).map((e) => e.type)).toEqual(["changed"]);
+    expect(diff({}, new Date(0)).map((e) => e.type)).toEqual(["changed"]);
+    expect(diff(new WeakMap(), new WeakMap())).toEqual([]);
+  });
 
   it("formats falsy primitive changes", () => {
     expect(diff(true, false)).toMatchInlineSnapshot(`
