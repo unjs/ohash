@@ -100,7 +100,39 @@ const Serializer = /*@__PURE__*/ (function () {
       }
 
       if (typeA === "number" && typeB === "number") {
-        return a - b;
+        // `a - b` is NaN when either side is NaN, which makes the sort
+        // order (and therefore the hash) depend on insertion order.
+        if (Number.isNaN(a) || Number.isNaN(b)) {
+          return Number.isNaN(a) ? (Number.isNaN(b) ? 0 : 1) : -1;
+        }
+        return a < b ? -1 : a > b ? 1 : 0;
+      }
+
+      if (typeA === "bigint" && typeB === "bigint") {
+        return a < b ? -1 : a > b ? 1 : 0;
+      }
+
+      if (typeA !== typeB) {
+        // Mixed types must be grouped before comparing serialized forms:
+        // numbers sort numerically (2 < 10) but a numeric string sorts
+        // lexicographically ("1a" < 2 and 10 < "1a"), so comparing across
+        // types by serialized form alone is intransitive and the result
+        // depends on the Map/Set insertion order.
+        const rank = (type: string) =>
+          type === "object" || type === "function"
+            ? 0
+            : type === "number"
+              ? 1
+              : type === "bigint"
+                ? 2
+                : type === "boolean"
+                  ? 3
+                  : type === "string"
+                    ? 4
+                    : type === "symbol"
+                      ? 5
+                      : 6; // undefined
+        return rank(typeA) - rank(typeB);
       }
 
       return compareStrings(this.serialize(a, true), this.serialize(b, true));
@@ -186,8 +218,14 @@ const Serializer = /*@__PURE__*/ (function () {
     }
 
     serializeObjectEntries(type: string, entries: Iterable<[any, any]>) {
-      const sortedEntries = Array.from(entries).sort((a, b) =>
-        this.compare(a[0], b[0]),
+      const sortedEntries = Array.from(entries).sort(
+        (a, b) =>
+        this.compare(a[0], b[0]) ||
+          // Distinct keys can serialize identically (e.g. two `{ a: 1 }`
+          // objects); break the tie by value so insertion order cannot
+          // change the serialized form.
+          this.compare(a[1], b[1]) ||
+          compareStrings(this.serialize(a[1], true), this.serialize(b[1], true)),
       );
       let content = `${type}{`;
       for (let i = 0; i < sortedEntries.length; i++) {
