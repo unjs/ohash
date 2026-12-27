@@ -89,6 +89,42 @@ describe("serialize", () => {
       );
     });
 
+    it("Map/Set order does not depend on insertion order for mixed-type keys", () => {
+      const entries: [any, string][] = [
+        [2, "a"],
+        [10, "b"],
+        ["1a", "c"],
+      ];
+      const expected = serialize(new Map(entries));
+      for (const perm of [
+        [1, 2, 0],
+        [2, 0, 1],
+        [2, 1, 0],
+        [1, 0, 2],
+        [0, 2, 1],
+      ]) {
+        expect(serialize(new Map(perm.map((i) => entries[i])))).toBe(expected);
+      }
+      expect(serialize(new Set([Number.NaN, 1, 2]))).toBe(
+        serialize(new Set([2, Number.NaN, 1])),
+      );
+      expect(
+        serialize(
+          new Map<any, string>([
+            [{ a: 1 }, "first"],
+            [{ a: 1 }, "second"],
+          ]),
+        ),
+      ).toBe(
+        serialize(
+          new Map<any, string>([
+            [{ a: 1 }, "second"],
+            [{ a: 1 }, "first"],
+          ]),
+        ),
+      );
+    });
+
     it("Map", () => {
       const map = new Map();
       map.set(1, 4);
