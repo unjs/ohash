@@ -101,6 +101,43 @@ describe("serialize", () => {
         `"Map{{x:42}:'3',1:4,2:3,a:'1',z:2}"`,
       );
     });
+
+    it("Map and Set with mixed-type keys do not depend on insertion order", () => {
+      const entries: [any, string][] = [
+        [2, "a"],
+        [10, "b"],
+        ["1a", "c"],
+      ];
+      const reversed = [...entries].reverse();
+      expect(serialize(new Map(entries))).toBe(serialize(new Map(reversed)));
+      expect(serialize(new Map(entries))).toBe("Map{2:'a',10:'b',1a:'c'}");
+
+      const values = [2, 10, "1a", 1n, 10n, { a: 1 }, true, null];
+      expect(serialize(new Set(values))).toBe(
+        serialize(new Set([...values].reverse())),
+      );
+    });
+
+    it("Set with NaN does not depend on insertion order", () => {
+      expect(serialize(new Set([Number.NaN, 1, 2]))).toBe("Set[1,2,NaN]");
+      expect(serialize(new Set([2, Number.NaN, 1]))).toBe("Set[1,2,NaN]");
+      expect(serialize(new Set([Number.NaN, Number.POSITIVE_INFINITY]))).toBe(
+        "Set[Infinity,NaN]",
+      );
+    });
+
+    it("Map with distinct but equal keys does not depend on insertion order", () => {
+      const a = new Map<any, string>([
+        [{ a: 1 }, "first"],
+        [{ a: 1 }, "second"],
+      ]);
+      const b = new Map<any, string>([
+        [{ a: 1 }, "second"],
+        [{ a: 1 }, "first"],
+      ]);
+      expect(serialize(a)).toBe(serialize(b));
+      expect(serialize(a)).toBe("Map{{a:1}:'first',{a:1}:'second'}");
+    });
   });
 
   describe("arrays", () => {

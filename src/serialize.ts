@@ -87,22 +87,56 @@ function compareStrings(a: string, b: string): number {
   return tieBreaker;
 }
 
+// Partition values by type before comparing them: comparing numbers
+// numerically but number-vs-string by serialized form is intransitive
+// (2 < 10 < "1a" < 2), which made the sort order (and hash) depend on
+// insertion order. The partition order keeps the previously produced
+// order for the common mixed case of objects, numbers and strings.
+// boolean, null, undefined and symbol share the last partition and are
+// ordered by their serialized form.
+function sortRank(value: any): number {
+  if (Number.isNaN(value)) {
+    return 1.5; // NaN, after every other number including Infinity
+  }
+  if (value === null) {
+    return 3;
+  }
+  const ranks: Record<string, number> = {
+    object: 0,
+    function: 0,
+    number: 1,
+    bigint: 1,
+    string: 2,
+  };
+  return ranks[typeof value] ?? 3;
+}
+
 const Serializer = /*@__PURE__*/ (function () {
   class Serializer {
     #context = new Map();
 
     compare(a: any, b: any): number {
-      const typeA = typeof a;
-      const typeB = typeof b;
-
-      if (typeA === "string" && typeB === "string") {
+      const rankA = sortRank(a);
+      const rankB = sortRank(b);
+      if (rankA !== rankB) {
+        return rankA - rankB;
+      }
+      if (rankA === 2) {
         return compareStrings(a, b);
       }
-
-      if (typeA === "number" && typeB === "number") {
-        return a - b;
+      if (rankA === 1) {
+        if (a < b) {
+          return -1;
+        }
+        if (a > b) {
+          return 1;
+        }
+        // 1 and 1n are distinct keys with the same numeric value.
+        if (typeof a === typeof b) {
+          return 0;
+        }
+        return typeof a === "number" ? -1 : 1;
       }
-
       return compareStrings(this.serialize(a, true), this.serialize(b, true));
     }
 
@@ -186,8 +220,11 @@ const Serializer = /*@__PURE__*/ (function () {
     }
 
     serializeObjectEntries(type: string, entries: Iterable<[any, any]>) {
-      const sortedEntries = Array.from(entries).sort((a, b) =>
-        this.compare(a[0], b[0]),
+      // Break key ties by value: distinct keys can serialize identically
+      // (for example two separate `{ a: 1 }` objects), and without this
+      // their entry order would follow the insertion order.
+      const sortedEntries = Array.from(entries).sort(
+        (a, b) => this.compare(a[0], b[0]) || this.compare(a[1], b[1]),
       );
       let content = `${type}{`;
       for (let i = 0; i < sortedEntries.length; i++) {
