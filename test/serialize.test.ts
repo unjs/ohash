@@ -103,6 +103,50 @@ describe("serialize", () => {
     });
   });
 
+  describe("mixed-type Map/Set ordering", () => {
+    it("orders numbers and digit-leading strings independently of insertion order", () => {
+      // Numeric order (2 < 10) and serialized order ("10" < "1a" < "2") used
+      // to form a cycle, so the result depended on insertion order.
+      const expected = serialize(new Set([2, 10, "1a"]));
+      expect(serialize(new Set(["1a", 10, 2]))).toBe(expected);
+      expect(serialize(new Set([10, "1a", 2]))).toBe(expected);
+      expect(serialize(new Set(["1a", 2, 10]))).toBe(expected);
+
+      const map = new Map<any, any>([
+        [2, "two"],
+        [10, "ten"],
+        ["1a", "string"],
+      ]);
+      const reversed = new Map<any, any>([...map].reverse());
+      expect(serialize(reversed)).toBe(serialize(map));
+    });
+
+  it("orders NaN after other numbers independently of insertion order", () => {
+      expect(serialize(new Set([Number.NaN, 1, 2]))).toBe(
+        serialize(new Set([2, Number.NaN, 1])),
+      );
+      expect(serialize(new Set([1, Number.NaN]))).toBe("Set[1,NaN]");
+    });
+
+  it("breaks ties between identically serializing Map keys by value", () => {
+      const a = new Map<any, any>([
+        [{ a: 1 }, "first"],
+        [{ a: 1 }, "second"],
+      ]);
+      const b = new Map<any, any>([
+        [{ a: 1 }, "second"],
+        [{ a: 1 }, "first"],
+      ]);
+      expect(serialize(a)).toBe(serialize(b));
+    });
+
+  it("keeps numbers in numeric order among themselves", () => {
+      expect(serialize(new Set([10, -1, 2, 0.5, -Infinity, Infinity]))).toBe(
+        "Set[-Infinity,-1,0.5,2,10,Infinity]",
+      );
+    });
+  });
+
   describe("arrays", () => {
     it("Array", () => {
       expect(serialize([1, 2, "x", 3])).toMatchInlineSnapshot(`"[1,2,'x',3]"`);
