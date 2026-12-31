@@ -92,18 +92,31 @@ const Serializer = /*@__PURE__*/ (function () {
     #context = new Map();
 
     compare(a: any, b: any): number {
-      const typeA = typeof a;
-      const typeB = typeof b;
-
-      if (typeA === "string" && typeB === "string") {
-        return compareStrings(a, b);
+      const aNum = typeof a === "number";
+      const bNum = typeof b === "number";
+      if (aNum && bNum) {
+        // `a - b` is NaN when either side is NaN, which sort treats as
+        // equal and leaves insertion order in place. NaN sorts last.
+        if (Number.isNaN(a)) {
+          return Number.isNaN(b) ? 0 : 1;
+        }
+        return Number.isNaN(b) ? -1 : a - b;
       }
-
-      if (typeA === "number" && typeB === "number") {
-        return a - b;
+      const keyA = this.serialize(a, true);
+      const keyB = this.serialize(b, true);
+      const other = aNum ? keyB : keyA;
+      // Comparing a number's serialized form against a digit- or
+      // minus-leading serialized form (strings like "1a"/"-1a", bigints) is
+      // not transitive with numeric ordering: 2 < 10, but serialized
+      // "10" < "1a" < "2", so mixed Map/Set order depended on insertion
+      // order. Numbers therefore form a block between minus-leading and
+      // digit-leading forms. Every other form keeps its serialized position
+      // relative to numbers (punctuation before, letters after), so existing
+      // hashes only change for the inconsistent cases.
+      if (aNum !== bNum && /^[\d-]/.test(other)) {
+        return aNum === (other[0] !== "-") ? -1 : 1;
       }
-
-      return compareStrings(this.serialize(a, true), this.serialize(b, true));
+      return compareStrings(keyA, keyB);
     }
 
     serialize(value: any, noQuotes?: boolean): string {
@@ -162,15 +175,9 @@ const Serializer = /*@__PURE__*/ (function () {
       }
 
       const keys = Object.keys(object).sort(compareStrings);
-      let content = `${objName}{`;
-      for (let i = 0; i < keys.length; i++) {
-        const key = keys[i];
-        content += `${key}:${this.serialize(object[key])}`;
-        if (i < keys.length - 1) {
-          content += ",";
-        }
-      }
-      return content + "}";
+      return `${objName}{${keys
+        .map((key) => `${key}:${this.serialize(object[key])}`)
+        .join(",")}}`;
     }
 
     serializeBuiltInType(type: string, object: any) {
@@ -186,18 +193,18 @@ const Serializer = /*@__PURE__*/ (function () {
     }
 
     serializeObjectEntries(type: string, entries: Iterable<[any, any]>) {
-      const sortedEntries = Array.from(entries).sort((a, b) =>
-        this.compare(a[0], b[0]),
+      const sortedEntries = Array.from(entries).sort(
+        (a, b) =>
+          // Distinct keys can serialize identically (two `{a: 1}` objects);
+          // break the tie by value so order does not depend on insertion.
+          this.compare(a[0], b[0]) || this.compare(a[1], b[1]),
       );
-      let content = `${type}{`;
-      for (let i = 0; i < sortedEntries.length; i++) {
-        const [key, value] = sortedEntries[i];
-        content += `${this.serialize(key, true)}:${this.serialize(value)}`;
-        if (i < sortedEntries.length - 1) {
-          content += ",";
-        }
-      }
-      return content + "}";
+      return `${type}{${sortedEntries
+        .map(
+          ([key, value]) =>
+            `${this.serialize(key, true)}:${this.serialize(value)}`,
+        )
+        .join(",")}}`;
     }
 
     $object(object: any) {
@@ -223,14 +230,7 @@ const Serializer = /*@__PURE__*/ (function () {
     }
 
     $Array(arr: any[]) {
-      let content = "[";
-      for (let i = 0; i < arr.length; i++) {
-        content += this.serialize(arr[i]);
-        if (i < arr.length - 1) {
-          content += ",";
-        }
-      }
-      return content + "]";
+      return `[${Array.from(arr, (item) => this.serialize(item)).join(",")}]`;
     }
 
     $Date(date: any) {
